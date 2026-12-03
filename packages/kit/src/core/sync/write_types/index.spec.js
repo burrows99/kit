@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { afterEach, assert, beforeEach, describe, expect, test } from 'vitest';
 import create_manifest_data from '../create_manifest_data/index.js';
-import { tweak_types, write_all_types } from './index.js';
+import { tweak_types, write_all_types, write_types } from './index.js';
 import { write_app_types } from '../write_app_types.js';
 import { validate_config } from '../../config/index.js';
 import { write_env } from '../write_env.js';
@@ -428,6 +428,42 @@ test('prunes stale entries from route_meta_data.json when routes are deleted', (
 			JSON.parse(fs.readFileSync(meta_data_file, 'utf-8'))
 		);
 		expect(result).not.toHaveProperty('/deleted-route');
+	} finally {
+		fs.rmSync(tmp, { force: true, recursive: true });
+	}
+});
+
+test('updates ancestor layout types when a page gains or loses a load function', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sveltekit-layout-load-test-'));
+	try {
+		const config = validate_config({});
+		config.files.assets = path.resolve(cwd, 'static');
+		config.files.params = path.resolve(tmp, 'src/params');
+		config.files.routes = path.resolve(tmp, 'src/routes');
+		config.outDir = path.resolve(tmp, '.svelte-kit');
+
+		const page_dir = path.join(config.files.routes, 'dashboard');
+		fs.mkdirSync(page_dir, { recursive: true });
+		fs.writeFileSync(path.join(config.files.routes, '+layout.server.ts'), 'export {};');
+		fs.writeFileSync(path.join(config.files.routes, '+layout.svelte'), '');
+		fs.writeFileSync(path.join(page_dir, '+page.svelte'), '');
+		const page = path.join(page_dir, '+page.ts');
+		fs.writeFileSync(page, 'export const load = () => ({});');
+
+		const manifest = create_manifest_data(config, tmp);
+		write_all_types(config, manifest, tmp);
+
+		const layout_types = path.join(config.outDir, 'types/src/routes/$types.d.ts');
+		const all_pages_have_load = 'LayoutServerLoad<OutputData extends Partial<App.PageData>';
+		expect(fs.readFileSync(layout_types, 'utf-8')).toContain(all_pages_have_load);
+
+		fs.writeFileSync(page, 'export {};');
+		write_types(config, manifest, page, tmp);
+		expect(fs.readFileSync(layout_types, 'utf-8')).not.toContain(all_pages_have_load);
+
+		fs.writeFileSync(page, 'export const load = () => ({});');
+		write_types(config, manifest, page, tmp);
+		expect(fs.readFileSync(layout_types, 'utf-8')).toContain(all_pages_have_load);
 	} finally {
 		fs.rmSync(tmp, { force: true, recursive: true });
 	}

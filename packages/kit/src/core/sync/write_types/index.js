@@ -186,7 +186,18 @@ export function write_types(config, manifest_data, file, root) {
 	if (!route) return;
 	if (!route.leaf && !route.layout && !route.endpoint) return; // nothing to do
 
-	update_types(config, create_routes_map(manifest_data), route, root);
+	const routes = create_routes_map(manifest_data);
+	update_types(config, routes, route, root);
+
+	if (path.basename(file).startsWith('+page')) {
+		// ancestor layout types depend on whether all their child pages have a `load` function
+		for (let node = route.leaf?.parent; node; node = node.parent) {
+			const layout_route = manifest_data.routes.find((r) => r.layout === node);
+			if (layout_route && layout_route !== route) {
+				update_types(config, routes, layout_route, root);
+			}
+		}
+	}
 }
 
 /**
